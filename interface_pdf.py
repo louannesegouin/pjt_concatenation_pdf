@@ -29,6 +29,17 @@ def create_toc_pdf(titles_and_pages):
     return packet
 
 
+def create_page_number_pdf(number):
+    packet = io.BytesIO()
+    c = canvas.Canvas(packet, pagesize=A4)
+    width, _ = A4
+    c.setFont("Helvetica", 10)
+    c.drawRightString(width - 50, 30, f"Page {number}")
+    c.save()
+    packet.seek(0)
+    return packet
+
+
 st.set_page_config(page_title="PDF Merger Local", layout="centered")
 
 st.title("Concaténation de PDFs")
@@ -41,37 +52,56 @@ uploaded_files = st.file_uploader(
 )
 
 if uploaded_files:
-    st.write(f"{len(uploaded_files)} fichiers sélectionnés.")
+    files_to_process = sorted(uploaded_files, key=lambda x: x.name)
+    # st.write(f"{len(uploaded_files)} fichiers sélectionnés.")
 
     if st.button("Générer le document"):
         with st.spinner('Traitement en cours'):
-            merger = PdfWriter()
+
             titles_and_pages = []
-            current_page = 2
+            current_page_num = 2
 
-            for uploaded_file in uploaded_files:
-                reader = PdfReader(uploaded_file)
+            for f in files_to_process:
+                reader = PdfReader(f)
                 num_pages = len(reader.pages)
-
-                title = uploaded_file.name.replace(
+                title = f.name.replace(
                     ".pdf", "").replace("_", " ")
-                titles_and_pages.append((title, current_page))
-                current_page += num_pages
+                titles_and_pages.append((title, current_page_num))
+                current_page_num += num_pages
 
-            toc_pdf_stream = create_toc_pdf(titles_and_pages)
+            writer = PdfWriter()
 
-            merger.append(toc_pdf_stream)
+            toc_pdf = create_toc_pdf(titles_and_pages)
+            toc_reader = PdfReader(toc_pdf)
+            toc_page = toc_reader.pages[0]
 
-            for uploaded_file, (title, _) in zip(uploaded_files, titles_and_pages):
-                uploaded_file.seek(0)
-                merger.append(uploaded_file, outline_item=title)
+            num_overlay = create_page_number_pdf(1)
+            toc_page.merge_page(PdfReader(num_overlay).pages[0])
+            writer.add_page(toc_page)
+
+            global_page_counter = 2
+
+            for f in files_to_process:
+                f.seek(0)
+                reader = PdfReader(f)
+
+                title = f.name.replace(".pdf", "")
+                writer.add_outline_item(title, global_page_counter - 1)
+
+                for page in reader.pages:
+                    overlay_pdf = create_page_number_pdf(global_page_counter)
+                    overlay_reader = PdfReader(overlay_pdf)
+
+                    page.merge_page(overlay_reader.pages[0])
+
+                    writer.add_page(page)
+                    global_page_counter += 1
 
             output_stream = io.BytesIO()
-            merger.write(output_stream)
+            writer.write(output_stream)
             output_stream.seek(0)
 
             st.success("Terminé")
-
             st.download_button(
                 label="Télécharger le PDF",
                 data=output_stream,
