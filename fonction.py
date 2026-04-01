@@ -9,6 +9,13 @@ from tkinter import filedialog
 from datetime import datetime
 
 
+# Configuration de la page
+st.set_page_config(page_title="Portail d'Outils", layout="wide")
+
+if 'page' not in st.session_state:
+    st.session_state.page = "Accueil"
+
+
 # Ouvrir une fenêtre Windows pour choisir un dossier
 def select_folder():
     root = tk.Tk()
@@ -23,7 +30,6 @@ def select_folder():
 def create_page_number_pdf(number, width, height):
     packet = io.BytesIO()
     c = canvas.Canvas(packet, pagesize=(width, height))
-    width, _ = A4
     c.setFont("Helvetica", 9)
     c.drawRightString(width - 50, 30, f"Page {number}")
     c.save()
@@ -35,11 +41,15 @@ def create_page_number_pdf(number, width, height):
 def create_style_page(title, subtitle=None, template_file=None):
     packet = io.BytesIO()
 
+    width, height = A4
+
     if template_file:
         template_file.seek(0)
-        template_reader = PdfReader(template_file)
-        width, height = A4
-    c = canvas.Canvas(packet, pagesize=A4)
+        temp_reader = PdfReader(template_file)
+        page = temp_reader.pages[0]
+        width = float(page.mediabox.width)
+        height = float(page.mediabox.height)
+    c = canvas.Canvas(packet, pagesize=(width, height))
 
     # Design de la page de garde
     c.setFont("Helvetica-Bold", 24)
@@ -52,7 +62,9 @@ def create_style_page(title, subtitle=None, template_file=None):
 
     c.save()
     packet.seek(0)
-    overlay_page = PdfReader(packet).pages[0]
+
+    overlay_pdf = PdfReader(packet)
+    overlay_page = overlay_pdf.pages[0]
 
     if template_file:
         template_file.seek(0)
@@ -74,8 +86,6 @@ def create_toc_pdf(toc_entries):
     c.drawString(70, height - 70, "Sommaire")
 
     y = height - 110
-    c.setFont("Helvetica", 11)
-
     for entry in toc_entries:
         indent = entry['level'] * 20
         if entry['type'] == 'folder':
@@ -93,7 +103,8 @@ def create_toc_pdf(toc_entries):
 
         if entry['type'] == 'file':
             c.setDash(1, 2)
-            c.line(70 + indent + c.stringWidth(text) + 5, y, width - 100, y)
+            text_width = c.stringWidth(text)
+            c.line(70 + indent + text_width + 5, y, width - 100, y)
             c.setDash()
 
         y -= 22
@@ -106,39 +117,78 @@ def create_toc_pdf(toc_entries):
     return packet
 
 
-# Interface de la page
-st.set_page_config(page_title="Fusionner PDF", layout="wide")
-col1, col2 = st.columns(2)
+# Barre de navigation
+def navigation_bar():
+    st.markdown("""
+        <style>
+            .nav-container {
+            display : flex; 
+            background-color: #f0F2F6
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 25px
+            }
+        <style>
+    """, unsafe_allow_html=True)
 
-with col1:
-    st.title("Concaténateur de PDFs")
-    st.write("Sélectionnez un dossier")
-
-    if 'folder_path' not in st.session_state:
-        st.session_state.folder_path = ""
-
-    if st.button("Sélectionnez le dossier"):
-        st.session_state.folder_path = select_folder()
-
-with col2:
-    cover_template = st.file_uploader(
-        "Glissez un template PDF ici", type="pdf")
-    if cover_template:
-        st.success("Template chargé avec succès")
+    cols = st.columns([1, 2, 8])
+    with cols[0]:
+        if st.button("Accueil"):
+            st.session_state.page = "Accueil"
+            st.rerun()
+    with cols[1]:
+        if st.button("Concaténateur PDF"):
+            st.session_state.page = "PDF"
+            st.rerun()
+    st.divider()
 
 
-# Logique de la fonction
-if st.session_state.folder_path:
-    # st.success(f"Dossier sélectionné : {st.session_state.folder_path}")
-    st.info(f"Dossier : {st.session_state.folder_path}")
+# Page accueil
+def show_home():
+    st.title("Portail Outils")
+    st.markdown("---")
+    col1, col2, col3 = st.columns(3)
 
-    default_name = "Document_PDF_final"
-    final_name = st.text_input("Nom du fichier final", default_name)
+    with col1:
+        st.subheader("Concaténateur PDF")
+        if st.button("Ouvrir"):
+            st.session_state.page = "PDF"
+            st.rerun()
 
-    if st.button("Générer le PDF"):
+    with col2:
+        st.subheader("Regroupement des plans")
+
+    with col3:
+        st.subheader("autre")
+
+
+# Interface de la page concaténateur PDF
+def show_pdf_tool():
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.title("Concaténateur de PDFs")
+        st.write("Sélectionnez un dossier")
+
         if 'folder_path' not in st.session_state:
-            st.error("Sélectionnez un dossier")
-        else:
+            st.session_state.folder_path = ""
+
+        if st.button("Sélectionnez le dossier"):
+            st.session_state.folder_path = select_folder()
+
+    with col2:
+        cover_template = st.file_uploader(
+            "Glissez un template PDF ici", type="pdf")
+
+    # Logique de la fonction
+    if st.session_state.folder_path:
+        # st.success(f"Dossier sélectionné : {st.session_state.folder_path}")
+        st.info(f"Dossier : {st.session_state.folder_path}")
+
+        default_name = "Document_PDF_final"
+        final_name = st.text_input("Nom du fichier final", default_name)
+
+        if st.button("Générer le PDF"):
             with st.spinner('Traitement en cours'):
                 writer = PdfWriter()
                 all_entries = []
@@ -228,3 +278,12 @@ if st.session_state.folder_path:
                     data=output_stream,
                     file_name=final_finalname,
                     mime="application/pdf")
+
+
+# Logique d'affichage
+navigation_bar()
+
+if st.session_state.page == "Accueil":
+    show_home()
+elif st.session_state.page == "PDF":
+    show_pdf_tool()
